@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ツムツム風：フィーバー＆スキル完全版</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #f0f4f8;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            transition: background-color 0.5s;
+        }
+
+        /* フィーバー時の背景 */
+        body.fever-mode {
+            background-color: #222;
+        }
+
+        #game-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: 1;
+        }
+
+        /* UIレイヤー */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-sizing: border-box;
+            padding: 10px 15px;
+        }
+
+        /* ヘッダーエリア（スコア・時間・レベル） */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .status-box {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 5px 15px;
+            border-radius: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            color: #333;
+            font-weight: bold;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-width: 60px;
+        }
+        
+        .status-label { font-size: 10px; color: #666; }
+        .status-value { font-size: 20px; }
+        
+        /* タイマー強調 */
+        #time-box.time-added {
+            animation: popGreen 0.5s ease;
+            color: #00cc00;
+        }
+
+        /* フィーバーバー（画面中央上部） */
+        #fever-container {
+            position: absolute;
+            top: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60%;
+            height: 10px;
+            background: rgba(0,0,0,0.1);
+            border-radius: 5px;
+            overflow: hidden;
+            border: 2px solid #fff;
+        }
+        #fever-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff9a9e 0%, #fecfef 99%, #fecfef 100%);
+            transition: width 0.2s;
+        }
+        #fever-text {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 14px;
+            font-weight: bold;
+            color: #ff6b6b;
+            text-shadow: 1px 1px 0 #fff;
+            opacity: 0.8;
+        }
+
+        /* スキル選択ボタン（デバッグ・切り替え用） */
+        .skill-selector {
+            pointer-events: auto;
+            background: rgba(255,255,255,0.8);
+            padding: 5px;
+            border-radius: 10px;
+            margin-top: 5px;
+            display: flex;
+            gap: 5px;
+            justify-content: center;
+        }
+        .skill-opt {
+            border: 1px solid #ccc;
+            background: #fff;
+            padding: 5px 8px;
+            border-radius: 5px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .skill-opt.active { background: #ff6b6b; color: white; border-color: #ff6b6b; }
+
+        /* フッター（スキルボタン・リセット） */
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            padding-bottom: 20px;
+        }
+
+        #skill-btn {
+            pointer-events: auto;
+            width: 75px; height: 75px;
+            border-radius: 50%;
+            background-color: #ccc;
+            border: 4px solid #fff;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            font-size: 13px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.1s;
+        }
+        #skill-btn:active { transform: scale(0.95); }
+        #skill-btn.ready {
+            background-color: #ffaa00;
+            animation: pulse 1.5s infinite;
+            cursor: pointer;
+            box-shadow: 0 0 15px #ffcc33;
+            border-color: #ffeba7;
+        }
+
+        #skill-fill {
+            position: absolute;
+            bottom: 0; left: 0;
+            width: 100%;
+            background-color: rgba(0,0,0,0.3);
+            height: 100%;
+            pointer-events: none;
+            transition: height 0.3s;
+        }
+
+        #reset-btn {
+            pointer-events: auto;
+            padding: 8px 15px;
+            background: #666;
+            color: white;
+            border: none;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+
+        /* ポップアップメッセージ（LEVEL UP / FEVER / GAME OVER） */
+        .center-msg {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 50px;
+            font-weight: 900;
+            color: #ffeb3b;
+            text-shadow: 0 0 10px #ff5722, 2px 2px 0 #fff;
+            opacity: 0;
+            pointer-events: none;
+            text-align: center;
+            white-space: nowrap;
+            z-index: 20;
+            transition: opacity 0.3s, transform 0.3s;
+        }
+        .center-msg.show {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.2);
+        }
+
+        /* 終了画面 */
+        #game-over-screen {
+            display: none;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            z-index: 30;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            pointer-events: auto;
+        }
+        #game-over-screen h1 { font-size: 40px; margin-bottom: 10px; }
+        #final-score { font-size: 60px; font-weight: bold; color: #ffeb3b; }
+
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        @keyframes popGreen { 0% { transform: scale(1); } 50% { transform: scale(1.3); color: #0f0; } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body>
+
+    <div id="game-container"></div>
+
+    <div id="ui-layer">
+        <div id="fever-text">FEVER GAUGE</div>
+        <div id="fever-container"><div id="fever-bar"></div></div>
+        
+        <div id="msg-popup" class="center-msg">FEVER!!</div>
+
+        <div class="header">
+            <div>
+                <div class="status-box">
+                    <span class="status-label">SCORE</span>
+                    <span class="status-value" id="score">0</span>
+                </div>
+                <div class="skill-selector">
+                    <button class="skill-opt active" onclick="setSkill('center')">中央</button>
+                    <button class="skill-opt" onclick="setSkill('vertical')">縦</button>
+                    <button class="skill-opt" onclick="setSkill('connect')">変化</button>
+                </div>
+            </div>
+
+            <div class="status-box" id="time-box">
+                <span class="status-label">TIME</span>
+                <span class="status-value" id="time">60</span>
+            </div>
+
+            <div class="status-box">
+                <span class="status-label">LEVEL</span>
+                <span class="status-value" id="level">1</span>
+            </div>
+        </div>
+
+        <div class="footer">
+            <div id="skill-btn" onclick="activateSkill()">
+                SKILL
+                <div id="skill-fill"></div>
+            </div>
+            <button id="reset-btn" onclick="resetGame()">RETRY</button>
+        </div>
+    </div>
+
+    <div id="game-over-screen">
+        <h1>TIME UP</h1>
+        <div>Score</div>
+        <div id="final-score">0</div>
+        <button id="reset-btn" style="margin-top:20px; font-size:20px; padding:15px 40px;" onclick="resetGame()">PLAY AGAIN</button>
+    </div>
+
+    <script>
+        // --- 設定 ---
+        const WIDTH = window.innerWidth;
+        const HEIGHT = window.innerHeight;
+        const BALL_RADIUS = 28;
+        const SEARCH_RADIUS = 50;
+        const CONNECT_DISTANCE = BALL_RADIUS * 3.2;
+        const COLORS = ['#FF9AA2', '#FFB7B2', '#FFDAC1', '#E2F0CB', '#B5EAD7', '#C7CEEA'];
+
+        // --- ゲーム定数 ---
+        const MAX_SKILL_CHARGE = 20;  // スキル発動に必要な数
+        const MAX_FEVER_CHARGE = 30;  // フィーバー発動に必要な数
+        const FEVER_DURATION = 5000;  // 5秒
+        const FEVER_TIME_BONUS = 5;   // +5秒
+
+        // --- 変数 ---
+        let score = 0;
+        let level = 1;
+        let timeLeft = 60;
+        let isGameRunning = true;
+        
+        let skillCharge = 0;
+        let currentSkillType = 'center';
+
+        let feverCharge = 0;
+        let isFeverTime = false;
+        let feverTimerId = null;
+
+        // --- Matter.js セットアップ ---
+        const Engine = Matter.Engine,
+              Render = Matter.Render,
+              Runner = Matter.Runner,
+              World = Matter.World,
+              Bodies = Matter.Bodies,
+              Composite = Matter.Composite,
+              Events = Matter.Events,
+              Mouse = Matter.Mouse;
+
+        const engine = Engine.create();
+        const world = engine.world;
+        const container = document.getElementById('game-container');
+
+        const render = Render.create({
+            element: container,
+            engine: engine,
+            options: {
+                width: WIDTH,
+                height: HEIGHT,
+                wireframes: false,
+                background: 'transparent',
+                pixelRatio: window.devicePixelRatio
+            }
+        });
+
+        // 壁生成
+        const walls = [
+            Bodies.rectangle(WIDTH/2, HEIGHT + 100, WIDTH, 200, { isStatic: true, render: { visible: false } }),
+            Bodies.rectangle(-50, HEIGHT/2, 100, HEIGHT * 2, { isStatic: true, render: { visible: false } }),
+            Bodies.rectangle(WIDTH + 50, HEIGHT/2, 100, HEIGHT * 2, { isStatic: true, render: { visible: false } })
+        ];
+        World.add(world, walls);
+
+        // ボール生成・補充
+        function createBall(x, y) {
+            const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+            return Bodies.circle(x, y, BALL_RADIUS, {
+                restitution: 0.4, friction: 0.005, label: color,
+                render: { fillStyle: color, strokeStyle: '#888', lineWidth: 1 }
+            });
+        }
+        function refillBalls(count) {
+            const balls = [];
+            for(let i=0; i<count; i++){
+                balls.push(createBall(Math.random()*(WIDTH-40)+20, -Math.random()*HEIGHT - 50));
+            }
+            World.add(world, balls);
+        }
+        function fillScreen() {
+            const count = Math.floor((WIDTH * HEIGHT) / (Math.PI * BALL_RADIUS**2) * 0.65);
+            refillBalls(count);
+        }
+        fillScreen();
+
+        // --- タイマー処理 ---
+        const timerInterval = setInterval(() => {
+            if (!isGameRunning) return;
+            timeLeft--;
+            if (timeLeft < 0) timeLeft = 0;
+            document.getElementById('time').innerText = timeLeft;
+
+            if (timeLeft <= 0) {
+                gameOver();
+            }
+        }, 1000);
+
+        function gameOver() {
+            isGameRunning = false;
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('game-over-screen').style.display = 'flex';
+        }
+
+        // --- フィーバーシステム ---
+        function updateFeverGauge(amount) {
+            if (isFeverTime) return; // フィーバー中は溜まらない
+
+            feverCharge += amount;
+            if (feverCharge >= MAX_FEVER_CHARGE) {
+                startFever();
+            }
+            // UI更新
+            const percent = Math.min(100, (feverCharge / MAX_FEVER_CHARGE) * 100);
+            document.getElementById('fever-bar').style.width = percent + '%';
+        }
+
+        function startFever() {
+            isFeverTime = true;
+            feverCharge = MAX_FEVER_CHARGE; // 満タン固定
+            document.getElementById('fever-bar').style.background = 'linear-gradient(90deg, #ffeb3b, #ff9800)'; /* 金色 */
+            
+            // 演出
+            document.body.classList.add('fever-mode');
+            showPopup("FEVER!!");
+            
+            // 時間延長 (+5秒)
+            timeLeft += FEVER_TIME_BONUS;
+            document.getElementById('time').innerText = timeLeft;
+            
+            // 時間延長エフェクト
+            const timeBox = document.getElementById('time-box');
+            timeBox.classList.remove('time-added');
+            void timeBox.offsetWidth; // リフロー
+            timeBox.classList.add('time-added');
+
+            // 5秒後に終了
+            if (feverTimerId) clearTimeout(feverTimerId);
+            feverTimerId = setTimeout(endFever, FEVER_DURATION);
+        }
+
+        function endFever() {
+            isFeverTime = false;
+            feverCharge = 0;
+            document.body.classList.remove('fever-mode');
+            
+            // ゲージリセット
+            document.getElementById('fever-bar').style.width = '0%';
+            document.getElementById('fever-bar').style.background = 'linear-gradient(90deg, #ff9a9e 0%, #fecfef 99%, #fecfef 100%)';
+        }
+
+        // --- スキルシステム ---
+        window.setSkill = function(type) {
+            currentSkillType = type;
+            document.querySelectorAll('.skill-opt').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+        };
+
+        function updateSkillGauge(amount) {
+            // フィーバー中でもスキルは溜まる仕様にします
+            skillCharge += amount;
+            if (skillCharge > MAX_SKILL_CHARGE) skillCharge = MAX_SKILL_CHARGE;
+            
+            const percent = 100 - (skillCharge / MAX_SKILL_CHARGE * 100);
+            document.getElementById('skill-fill').style.height = percent + '%';
+
+            const btn = document.getElementById('skill-btn');
+            if (skillCharge >= MAX_SKILL_CHARGE) {
+                btn.classList.add('ready');
+                btn.innerText = "OK!";
+            } else {
+                btn.classList.remove('ready');
+                btn.innerText = "SKILL";
+            }
+        }
+
+        window.activateSkill = function() {
+            if (!isGameRunning || skillCharge < MAX_SKILL_CHARGE) return;
+            
+            skillCharge = 0;
+            updateSkillGauge(0);
+            
+            if (currentSkillType === 'center') skillCenter();
+            else if (currentSkillType === 'vertical') skillVertical();
+            else if (currentSkillType === 'connect') skillRainbow();
+        };
+
+        // スキル定義
+        function skillCenter() {
+            const r = 120 + (level * 15);
+            showPopup("BOMB!");
+            const bodies = Composite.allBodies(world).filter(b => 
+                !b.isStatic && Matter.Vector.magnitude(Matter.Vector.sub(b.position, {x:WIDTH/2, y:HEIGHT/2})) < r
+            );
+            processClear(bodies, true);
+        }
+
+        function skillVertical() {
+            const w = 100 + (level * 20);
+            showPopup("LINE!");
+            const bodies = Composite.allBodies(world).filter(b => 
+                !b.isStatic && b.position.x > (WIDTH/2 - w/2) && b.position.x < (WIDTH/2 + w/2)
+            );
+            processClear(bodies, true);
+        }
+
+        let isRainbowSkill = false;
+        function skillRainbow() {
+            const duration = 5000 + (level * 1000);
+            isRainbowSkill = true;
+            showPopup("CHANGE!");
+            setTimeout(() => { isRainbowSkill = false; }, duration);
+        }
+
+        // --- 消去処理 ---
+        function processClear(bodies, isSkill = false) {
+            if (!isGameRunning || bodies.length === 0) return;
+
+            // スコア計算
+            let basePoints = bodies.length * 100;
+            // スキルボーナス
+            if (isSkill) basePoints *= 1.2;
+            // フィーバーボーナス (3倍)
+            if (isFeverTime) basePoints *= 3;
+
+            addScore(Math.floor(basePoints));
+
+            // オブジェクト削除
+            World.remove(world, bodies);
+            
+            // ゲージ加算
+            // スキルで消した場合はゲージ増加量を少し抑える
+            const chargeAmount = isSkill ? bodies.length * 0.3 : bodies.length;
+            updateSkillGauge(chargeAmount);
+            updateFeverGauge(chargeAmount);
+
+            // 補充
+            setTimeout(() => refillBalls(bodies.length), 200);
+        }
+
+        function addScore(pts) {
+            score += pts;
+            document.getElementById('score').innerText = score;
+            
+            // レベルアップ (簡易計算)
+            const nextLv = level * 4000;
+            if (score > nextLv) {
+                level++;
+                document.getElementById('level').innerText = level;
+                showPopup("LEVEL UP!");
+            }
+        }
+
+        function showPopup(text) {
+            const el = document.getElementById('msg-popup');
+            el.innerText = text;
+            el.classList.add('show');
+            setTimeout(() => el.classList.remove('show'), 1000);
+        }
+
+        // --- 入力処理 ---
+        let selectedBodies = [];
+        let isDragging = false;
+        const mouse = Mouse.create(render.canvas);
+
+        Events.on(render, 'afterRender', () => {
+            const ctx = render.context;
+            if (selectedBodies.length > 0) {
+                ctx.beginPath();
+                ctx.moveTo(selectedBodies[0].position.x, selectedBodies[0].position.y);
+                for(let i=1; i<selectedBodies.length; i++) ctx.lineTo(selectedBodies[i].position.x, selectedBodies[i].position.y);
+                if(isDragging) ctx.lineTo(mouse.position.x, mouse.position.y);
+                
+                ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 10;
+                // フィーバー中は線も派手に
+                ctx.strokeStyle = isFeverTime ? '#ffeb3b' : 'rgba(255,255,255,0.8)';
+                ctx.stroke();
+            }
+            
+            // 変化系スキルのエフェクト
+            if(isRainbowSkill) {
+                ctx.font = "bold 30px Arial";
+                ctx.fillStyle = "rgba(255,100,100,0.5)";
+                ctx.textAlign = "center";
+                ctx.fillText("ALL CONNECT!", WIDTH/2, HEIGHT/2);
+            }
+        });
+
+        const canvas = render.canvas;
+        function handleStart(e) { 
+            if(!isGameRunning) return;
+            isDragging = true; selectedBodies = []; check(e); 
+        }
+        function handleMove(e) { if (!isDragging) return; check(e); }
+        function handleEnd() { 
+            isDragging = false; 
+            if (selectedBodies.length >= 3) processClear(selectedBodies);
+            selectedBodies = [];
+        }
+
+        function check(e) {
+            const cx = e.clientX || e.touches[0].clientX;
+            const cy = e.clientY || e.touches[0].clientY;
+            Matter.Mouse.setPosition(mouse, { x: cx, y: cy });
+
+            let nearest = null, minDist = Infinity;
+            Composite.allBodies(world).forEach(b => {
+                if (b.isStatic) return;
+                const d = Matter.Vector.magnitude(Matter.Vector.sub(b.position, {x:cx, y:cy}));
+                if(d < SEARCH_RADIUS && d < minDist) { minDist = d; nearest = b; }
+            });
+
+            if (nearest) {
+                if (selectedBodies.length === 0) selectedBodies.push(nearest);
+                else {
+                    const last = selectedBodies[selectedBodies.length - 1];
+                    const d = Matter.Vector.magnitude(Matter.Vector.sub(nearest.position, last.position));
+                    // 変化スキル発動中 または 色一致
+                    const match = (nearest.label === last.label) || isRainbowSkill;
+                    
+                    if (d < CONNECT_DISTANCE && match && !selectedBodies.includes(nearest)) {
+                        selectedBodies.push(nearest);
+                    } else if (selectedBodies.length > 1 && nearest === selectedBodies[selectedBodies.length - 2]) {
+                        selectedBodies.pop();
+                    }
+                }
+            }
+        }
+
+        canvas.addEventListener('mousedown', handleStart);
+        canvas.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+        canvas.addEventListener('touchstart', (e)=>{e.preventDefault(); handleStart(e)}, {passive:false});
+        canvas.addEventListener('touchmove', (e)=>{e.preventDefault(); handleMove(e)}, {passive:false});
+        window.addEventListener('touchend', handleEnd);
+
+        Render.run(render);
+        const runner = Runner.create();
+        Runner.run(runner, engine);
+
+        window.resetGame = function() { location.reload(); };
+    </script>
+</body>
+</html>
